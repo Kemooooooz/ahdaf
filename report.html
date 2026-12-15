@@ -403,20 +403,53 @@ body{
   function reportPayload(state, period, date, opts) {
     opts = opts || {};
     var s = summary(state, period, date);
-    var gl = opts.glimpse || [];
-    return {
-      v: 1,
+    var rl = [];
+    var rows = s.rows.map(function (r) {
+      var idx = 0;
+      for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === r.type) idx = i;
+      if (r.type === 'other') { rl.push(r.label); }
+      return [idx, r.done, r.target];
+    });
+    var out = {
       n: (state.name || '').trim(),
       ph: (state.phone || '').trim(),
-      p: period,
-      d: dayKey(date),
-      w: state.weekStart,
-      ov: s.overall,
-      c: s.counts,
-      g: s.rows.map(function (r) { return [r.label, r.done, r.target, r.color]; }),
-      gl: gl.map(function (g) { return [g.label, g.overall]; }),
-      ts: new Date().toISOString()
+      p: period.charAt(0),                 /* d / w / m */
+      d: dayKey(date).replace(/-/g, ''),   /* 20261215 */
+      r: rows
     };
+    if (rl.length) out.rl = rl;
+    if (state.weekStart !== 6) out.w = state.weekStart;
+    return out;
+  }
+  /* v2 payload (compact). v1 links still decode. */
+  function payloadRows(o) {
+    if (Array.isArray(o.r)) {
+      var others = o.rl || [], k = 0;
+      return o.r.map(function (row) {
+        var t = TYPES[row[0]] || TYPES[0];
+        var label = (t.id === 'other') ? (others[k++] || 'أخرى') : t.chip;
+        var done = Number(row[1]) || 0, target = Number(row[2]) || 0;
+        return { label: label, type: t.id, color: t.color, done: done, target: target, pct: pct(done, target) };
+      });
+    }
+    if (Array.isArray(o.g)) {
+      return o.g.map(function (row) {
+        return { label: String(row[0]), type: 'other', color: row[3] || '#e6c766', done: Number(row[1]) || 0, target: Number(row[2]) || 0, pct: pct(Number(row[1]) || 0, Number(row[2]) || 0) };
+      });
+    }
+    return [];
+  }
+  function payloadPeriod(o) {
+    if (o.p === 'd' || o.p === 'daily') return 'daily';
+    if (o.p === 'w' || o.p === 'weekly') return 'weekly';
+    if (o.p === 'm' || o.p === 'monthly') return 'monthly';
+    return 'daily';
+  }
+  function payloadDate(o) {
+    var d = String(o.d || '');
+    if (/^\d{8}$/.test(d)) return new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), 12);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return parseDayKey(d);
+    return new Date();
   }
 
   /* ---------- base64url ---------- */
@@ -437,8 +470,19 @@ body{
   function encodePayload(obj) { return utf8ToB64url(JSON.stringify(obj)); }
   function decodePayload(str) {
     var o = JSON.parse(b64urlToUtf8(str));
-    if (!o || !Array.isArray(o.g)) throw new Error('bad payload');
-    return o;
+    if (!o || (!Array.isArray(o.r) && !Array.isArray(o.g))) throw new Error('bad payload');
+    var rows = payloadRows(o);
+    return {
+      name: o.n || o.br || '',
+      phone: o.ph || '',
+      period: payloadPeriod(o),
+      date: payloadDate(o),
+      weekStart: typeof o.w === 'number' ? o.w : 6,
+      rows: rows,
+      overall: overallPct(rows),
+      counts: { done: rows.filter(function (r) { return r.target > 0 && r.done >= r.target; }).length, total: rows.length },
+      glimpse: (o.gl || []).map(function (g) { return { label: g[0], overall: g[1] }; })
+    };
   }
 
   /* ---------- history ---------- */
@@ -506,7 +550,7 @@ body{
     reportRows: reportRows, overallPct: overallPct, counts: counts, summary: summary,
     unitText: unitText, remainingLines: remainingLines, doneLines: doneLines, encouragement: encouragement,
     glimpse: glimpse, reportText: reportText, reportPayload: reportPayload,
-    encodePayload: encodePayload, decodePayload: decodePayload,
+    encodePayload: encodePayload, decodePayload: decodePayload, payloadRows: payloadRows,
     dayHistory: dayHistory, weekHistory: weekHistory, weekDailyTotals: weekDailyTotals,
     lastDays: lastDays
   };
@@ -541,23 +585,21 @@ body{
 
   function buildText(p) {
     var lines = [];
-    lines.push('تقرير الأداء ' + (C.PERIOD_MAP[p.p] ? C.PERIOD_MAP[p.p].adj : 'اليومي') + (p.n ? ' — ' + p.n : ''));
-    if (p.ph) lines.push('رقم الهاتف: ' + p.ph);
-    var d = p.d ? C.parseDayKey(p.d) : new Date();
-    lines.push(C.dateLabel(p.p || 'daily', d, typeof p.w === 'number' ? p.w : 6));
+    lines.push('تقرير الأداء ' + C.PERIOD_MAP[p.period].adj + (p.name ? ' — ' + p.name : ''));
+    if (p.phone) lines.push('رقم الهاتف: ' + p.phone);
+    lines.push(C.dateLabel(p.period, p.date, p.weekStart));
     lines.push('');
-    (p.g || []).forEach(function (r) {
-      var pctv = r[2] > 0 ? Math.round((r[1] / r[2]) * 100) : 0;
-      lines.push(r[0] + ': ' + fmt(r[1]) + ' من ' + fmt(r[2]) + ' — ' + C.pctText(pctv));
+    p.rows.forEach(function (r) {
+      lines.push(r.label + ': ' + fmt(r.done) + ' من ' + fmt(r.target) + ' — ' + C.pctText(C.clampPct(r.pct)));
     });
     lines.push('');
-    lines.push('نسبة الإنجاز: ' + C.pctText(p.ov || 0));
-    var rem = (p.g || []).filter(function (r) { return r[2] - r[1] > 0; })
-      .map(function (r) { return r[0] + ' باقي ' + fmt(r[2] - r[1]); });
+    lines.push('نسبة الإنجاز: ' + C.pctText(p.overall));
+    var rem = p.rows.filter(function (r) { return r.target - r.done > 0; })
+      .map(function (r) { return r.label + ' باقي ' + fmt(r.target - r.done); });
     lines.push(rem.length ? 'الباقي: ' + rem.join('، ') : 'الباقي: ولا حاجة، كل الأهداف اتحققت');
-    if (p.gl && p.gl.length) {
+    if (p.glimpse && p.glimpse.length) {
       lines.push('');
-      lines.push(p.gl.map(function (g) { return g[0] + ': ' + C.pctText(g[1]); }).join(' · '));
+      lines.push(p.glimpse.map(function (g) { return g.label + ': ' + C.pctText(g.overall); }).join(' · '));
     }
     return lines.join('\n');
   }
@@ -571,15 +613,15 @@ body{
       document.title = 'تقرير الأداء';
       return;
     }
-    var periodLabel = C.PERIOD_MAP[p.p] ? C.PERIOD_MAP[p.p].adj : 'اليومي';
-    var d = p.d ? C.parseDayKey(p.d) : new Date();
-    var rows = p.g || [];
+    var periodLabel = C.PERIOD_MAP[p.period].adj;
+    var d = p.date;
+    var rows = p.rows;
     var text = buildText(p);
-    document.title = 'تقرير الأداء ' + periodLabel + (p.n ? ' — ' + p.n : '');
+    document.title = 'تقرير الأداء ' + periodLabel + (p.name ? ' — ' + p.name : '');
 
     var rowsHtml = rows.map(function (r) {
-      var label = r[0], done = r[1], target = r[2], color = r[3] || '#e6c766';
-      var pc = target > 0 ? Math.round((done / target) * 100) : 0;
+      var label = r.label, done = r.done, target = r.target, color = r.color;
+      var pc = r.pct;
       var w = Math.min(100, Math.max(0, pc));
       return '<div class="row">' +
         '<div class="rowtop"><span class="rl">' + esc(label) + '</span>' +
@@ -589,27 +631,27 @@ body{
         '</div>';
     }).join('');
 
-    var rem = rows.filter(function (r) { return r[2] - r[1] > 0; })
-      .map(function (r) { return r[0] + ': باقي ' + fmt(r[2] - r[1]); });
+    var rem = rows.filter(function (r) { return r.target - r.done > 0; })
+      .map(function (r) { return r.label + ': باقي ' + fmt(r.target - r.done); });
 
-    var gl = (p.gl && p.gl.length)
-      ? '<div class="gl">' + p.gl.map(function (g) {
-          return '<span><b class="num">' + g[1] + '%</b> ' + esc(g[0]) + '</span>';
+    var gl = (p.glimpse && p.glimpse.length)
+      ? '<div class="gl">' + p.glimpse.map(function (g) {
+          return '<span><b class="num">' + g.overall + '%</b> ' + esc(g.label) + '</span>';
         }).join('') + '</div>' : '';
 
     root.innerHTML =
       '<div class="card">' +
         '<div class="brandline"><span class="mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#0b1c33" stroke-width="2.4"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2" fill="#0b1c33" stroke="none"/></svg></span><span>تقرير أداء</span></div>' +
-        '<h1 class="name">' + esc(p.n || 'بدون اسم') + '</h1>' +
-        (p.ph ? '<a class="phone num" href="tel:' + esc(p.ph) + '">' + esc(p.ph) + '</a>' : '') +
-        '<div class="date">' + esc(C.dateLabel(p.p || 'daily', d, typeof p.w === 'number' ? p.w : 6)) + '</div>' +
+        '<h1 class="name">' + esc(p.name || 'بدون اسم') + '</h1>' +
+        (p.phone ? '<a class="phone num" href="tel:' + esc(p.phone) + '">' + esc(p.phone) + '</a>' : '') +
+        '<div class="date">' + esc(C.dateLabel(p.period, d, p.weekStart)) + '</div>' +
         '<div class="hero">' +
-          '<div class="ringwrap">' + ringSvg(p.ov || 0) +
-            '<div class="ringtxt"><b class="num">' + (p.ov || 0) + '%</b><span>الإنجاز</span></div>' +
+          '<div class="ringwrap">' + ringSvg(p.overall) +
+            '<div class="ringtxt"><b class="num">' + p.overall + '%</b><span>الإنجاز</span></div>' +
           '</div>' +
           '<div class="herotxt">' +
             '<div class="h1">تقرير الأداء ' + esc(periodLabel) + '</div>' +
-            (p.c ? '<div class="h2 num">كمّل ' + p.c.done + ' من ' + p.c.total + ' أهداف</div>' : '') +
+            '<div class="h2 num">كمّل ' + p.counts.done + ' من ' + p.counts.total + ' أهداف</div>' +
           '</div>' +
         '</div>' +
         '<div class="rows">' + rowsHtml + '</div>' +
@@ -618,7 +660,7 @@ body{
         gl +
         '<div class="foot">' +
           '<button class="copy" id="copyBtn">انسخ التقرير كنص</button>' +
-          '<span class="stamp">' + esc(stamp(p.ts)) + '</span>' +
+          '<span class="stamp">من تطبيق الأهداف</span>' +
         '</div>' +
       '</div>';
 
