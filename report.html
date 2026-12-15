@@ -185,7 +185,8 @@ body{
       goals: [],
       progress: {},
       candidates: {},        /* 'YYYY-MM-DD' -> [names] */
-      uplinePhone: '',           /* goalId -> { periodKey: value } */
+      uplinePhone: '',
+      includeLink: false,    /* put the public link inside the report text? */           /* goalId -> { periodKey: value } */
       createdAt: (now || new Date()).toISOString(),
       lastSaved: null
     };
@@ -217,6 +218,7 @@ body{
       progress: (s.progress && typeof s.progress === 'object') ? s.progress : {},
       candidates: {},
       uplinePhone: typeof s.uplinePhone === 'string' ? s.uplinePhone : '',
+      includeLink: s.includeLink === true,
       createdAt: s.createdAt || new Date().toISOString(),
       lastSaved: s.lastSaved || null
     };
