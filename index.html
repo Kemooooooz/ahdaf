@@ -233,6 +233,9 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
 .cand-add input{flex:1; min-width:0; padding:11px 12px; border:1px solid var(--line); border-radius:11px; background:#fbfcfe; color:var(--ink)}
 .cand-add input:focus{outline:2px solid rgba(201,162,39,.35); border-color:var(--gold)}
 .cand-add button{border:0; background:var(--navy); color:#fff; border-radius:11px; padding:0 16px; font-weight:600; font-size:14.5px}
+
+.toggle{display:flex; align-items:center; gap:9px; margin-top:12px; font-size:13px; color:#33445e}
+.toggle input{width:18px; height:18px; accent-color:var(--gold)}
 </style>
 </head>
 <body>
@@ -369,7 +372,8 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       goals: [],
       progress: {},
       candidates: {},        /* 'YYYY-MM-DD' -> [names] */
-      uplinePhone: '',           /* goalId -> { periodKey: value } */
+      uplinePhone: '',
+      includeLink: false,    /* put the public link inside the report text? */           /* goalId -> { periodKey: value } */
       createdAt: (now || new Date()).toISOString(),
       lastSaved: null
     };
@@ -401,6 +405,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       progress: (s.progress && typeof s.progress === 'object') ? s.progress : {},
       candidates: {},
       uplinePhone: typeof s.uplinePhone === 'string' ? s.uplinePhone : '',
+      includeLink: s.includeLink === true,
       createdAt: s.createdAt || new Date().toISOString(),
       lastSaved: s.lastSaved || null
     };
@@ -1007,7 +1012,10 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     var gl = C.glimpse(S, reportPeriod, reportDate);
     var payload = C.reportPayload(S, reportPeriod, reportDate, { glimpse: gl });
     var link = reportLink(payload);
-    var text = C.reportText(S, { period: reportPeriod, date: reportDate, glimpse: gl, link: link });
+    var text = C.reportText(S, {
+      period: reportPeriod, date: reportDate, glimpse: gl,
+      link: S.includeLink ? link : ''
+    });
     return { payload: payload, link: link, text: text, gl: gl };
   }
 
@@ -1042,6 +1050,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       '<div class="hint">' + (C.digits(S.uplinePhone)
         ? 'الرقم المحفوظ للأبلاين: <span class="num">' + esc(C.digits(S.uplinePhone)) + '</span> · <button class="txtbtn" data-act="settings">تغيير</button>'
         : 'ما فيش رقم واتساب محفوظ للأبلاين — أول ما تضغط «واتساب للأبلاين» هنطلبه منك مرة واحدة.') + '</div>' +
+      '<label class="toggle"><input type="checkbox" id="linkToggle"' + (S.includeLink ? ' checked' : '') + '><span>ضيف لينك التقرير جوه الرسالة</span></label>' +
       '<div class="linkbox"><input readonly id="linkField" value="' + esc(r.link) + '"><button data-act="copy-link">انسخ اللينك</button></div>' +
       '<div class="hint">اللينك بيفتح صفحة تقرير جاهزة، فيها اسمك ورقمك وأرقامك. أي حد عنده اللينك يقدر يفتحها من غير تسجيل دخول.</div>' +
       '</div>';
@@ -1536,6 +1545,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
         S.weekStart = Number($('#s-week').value);
         save(); closeModal(); renderAll(); toast('الإعدادات اتحفظت');
         break;
+      case 'toggle-link': break;
       case 'export': exportBackup(); break;
       case 'import': {
         var f = $('#importFile');
@@ -1613,6 +1623,11 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
   document.addEventListener('change', function (ev) {
     if (ev.target && ev.target.id === 'importFile' && ev.target.files && ev.target.files[0]) {
       importBackup(ev.target.files[0]);
+    }
+    if (ev.target && ev.target.id === 'linkToggle') {
+      S.includeLink = !!ev.target.checked;
+      save(); renderAll();
+      toast(S.includeLink ? 'اللينك هيتبعت جوه الرسالة' : 'الرسالة بقت من غير لينك — اللينك لسه موجود تحت');
     }
   });
 
