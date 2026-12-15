@@ -504,7 +504,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     goals.forEach(function (g) {
       var rem = Math.max(0, g.target - valueOf(state, g, date));
       if (rem <= 0) return;
-      if (g.type === 'other') { out.push(g.title + ': باقي ' + fmt(rem)); return; }
+      if (g.type === 'other') { out.push(g.title + ' — باقي ' + fmt(rem)); return; }
       byType[g.type] = (byType[g.type] || 0) + rem;
     });
     TYPES.forEach(function (t) {
