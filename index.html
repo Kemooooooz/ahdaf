@@ -79,6 +79,7 @@ h1,h2,h3,h4{margin:0; font-weight:600}
 
 /* ---------- kpi tiles ---------- */
 .kpis{display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-top:12px}
+.kpis .kpi:last-child:nth-child(odd){grid-column:1 / -1}
 .kpi{background:#fff; border-radius:13px; padding:10px 11px; box-shadow:var(--shadow); border-inline-start:3px solid var(--line)}
 .kpi .kl{font-size:12px; color:var(--muted); display:flex; justify-content:space-between; gap:6px}
 .kpi .kv{font-size:17px; font-weight:600; margin-top:2px; color:var(--navy)}
@@ -948,7 +949,8 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
         (goals.length ? goals.length + ' هدف' : 'ما فيش أهداف') + '</div></div>';
 
     if (!goals.length) {
-      html += '<div class="empty-note">ما فيش أهداف ' + periodOf(period).label + ' لسه.<br>اضغط «ضيف هدف» وحدد الرقم اللي عايز توصله.</div>';
+      html += '<div class="empty-note">ما فيش أهداف ' + periodOf(period).label + ' لسه.<br>اضغط «ضيف هدف» وحدد الرقم اللي داير توصله،<br>أو ابدأ بأهداف جاهزة تعدّلها.</div>' +
+        '<button class="btn gold block" data-act="usetpl" style="margin-top:10px">ابدأ بأهداف جاهزة</button>';
     } else {
       html += goals.map(function (g) {
         var v = C.valueOf(S, g, now);
@@ -997,7 +999,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
         ? '<div class="cand">' + list.map(function (n, i) {
             return '<span class="chip">' + esc(n) + '<button data-act="delcand" data-i="' + i + '" aria-label="شيل">✕</button></span>';
           }).join('') + '</div>'
-        : '<div class="empty-note">لسه ما سجلت مرشحين النهاردة. اكتب اسم أول واحد تحت.</div>') +
+        : '<div class="empty-note">لسه ما سجلت مرشحين اليوم. اكتب اسم أول واحد تحت.</div>') +
       '<div class="cand-add"><input id="candInput" type="text" placeholder="اسم المرشح" autocomplete="off" enterkeyhint="done">' +
       '<button data-act="addcand">إضافة</button></div>' +
       '</div>';
@@ -1240,7 +1242,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
         '<input type="file" id="importFile" accept="application/json,.json" style="display:none">' +
       '</div>' +
       '<button class="btn danger block" data-act="wipe">امسح كل البيانات</button>' +
-      '<div class="hint">الأرقام محفوظة في المتصفح ده بس. لو مسحت بيانات المتصفح أو غيّرت الموبايل، ارجع النسخة الاحتياطية من هنا.</div>', true);
+      '<div class="hint">الأرقام محفوظة في التلفون ده بس. لو مسحت بيانات المتصفح أو غيّرت التلفون، ارجع النسخة الاحتياطية من هنا.</div>', true);
   }
 
   function exportBackup() {
@@ -1472,6 +1474,14 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       case 'edit': openEditor(id); break;
       case 'del': deleteGoal(id); break;
       case 'addgoal': openEditor(null); break;
+      case 'usetpl': {
+        if (S.goals.length) { toast('عندك أهداف بالفعل'); break; }
+        S.goals = C.templateGoals();
+        S.onboarded = true;
+        save(); renderAll();
+        toast('حطينا أهداف جاهزة — عدّلها من «تعديل»');
+        break;
+      }
       case 'pick-type':
         if (draft) {
           draft.type = el.getAttribute('data-type');
@@ -1663,7 +1673,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
   renderAll();
   if (!S.onboarded && !S.goals.length) {
     modal('<h3>أهلاً بيك</h3>' +
-      '<div class="hint" style="margin:0 0 12px">اكتب اسمك ورقمك مرة واحدة — بيتحفظو، وبيظهرو على التقرير اللي بتبعته. وبعدها حدد أهدافك.</div>' +
+      '<div class="hint" style="margin:0 0 12px">اكتب اسمك ورقمك مرة واحدة — بتتحفظ في تلفونك وبتظهر في التقرير اللي بتبعته. وبعدها حدد أهدافك.</div>' +
       '<div class="field"><label>اسمك</label><input type="text" id="o-name" value="' + esc(S.name) + '" placeholder="اسمك الكامل"></div>' +
       '<div class="field"><label>رقم هاتفك</label><input type="tel" id="o-phone" inputmode="tel" value="' + esc(S.phone) + '" placeholder="09xxxxxxxx"></div>' +
       '<div class="actions"><button class="btn primary full" data-act="onboard-start">يلا نبدأ</button></div>', true);
