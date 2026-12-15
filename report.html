@@ -69,6 +69,10 @@ body{
 .emptycard h1{font-size:19px; margin:0 0 8px}
 .emptycard p{font-size:14px; color:var(--muted); margin:0}
 @media (min-width:640px){ .shell{padding-top:40px} }
+
+.cands{margin-top:14px; font-size:13.5px; color:#cbd8e8}
+.cands ul{margin:6px 0 0; padding-inline-start:18px}
+.cands li{margin:2px 0}
 </style>
 </head>
 <body>
@@ -179,7 +183,9 @@ body{
       weekStart: 6,           /* 6 = السبت */
       onboarded: false,
       goals: [],
-      progress: {},           /* goalId -> { periodKey: value } */
+      progress: {},
+      candidates: {},        /* 'YYYY-MM-DD' -> [names] */
+      uplinePhone: '',           /* goalId -> { periodKey: value } */
       createdAt: (now || new Date()).toISOString(),
       lastSaved: null
     };
@@ -209,6 +215,8 @@ body{
       onboarded: !!s.onboarded,
       goals: Array.isArray(s.goals) ? s.goals.map(newGoal) : [],
       progress: (s.progress && typeof s.progress === 'object') ? s.progress : {},
+      candidates: {},
+      uplinePhone: typeof s.uplinePhone === 'string' ? s.uplinePhone : '',
       createdAt: s.createdAt || new Date().toISOString(),
       lastSaved: s.lastSaved || null
     };
@@ -225,6 +233,14 @@ body{
       keep[g.id] = clean;
     });
     out.progress = keep;
+    if (s.candidates && typeof s.candidates === 'object') {
+      Object.keys(s.candidates).forEach(function (k) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !Array.isArray(s.candidates[k])) return;
+        var names = s.candidates[k].map(function (n) { return String(n).trim(); })
+          .filter(function (n) { return n.length > 0 && n.length < 60; }).slice(0, 60);
+        if (names.length) out.candidates[k] = names;
+      });
+    }
     return out;
   }
 
@@ -255,6 +271,56 @@ body{
     return state.goals.filter(function (g) { return g.period === period; });
   }
   function goalPct(state, goal, date) { return pct(valueOf(state, goal, date), goal.target); }
+
+  /* ---------- candidates ---------- */
+  function candidatesOn(state, date) {
+    var list = state.candidates && state.candidates[dayKey(date)];
+    return Array.isArray(list) ? list.slice() : [];
+  }
+  function addCandidate(state, date, name) {
+    var n = String(name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!n) return false;
+    var k = dayKey(date);
+    if (!state.candidates) state.candidates = {};
+    if (!state.candidates[k]) state.candidates[k] = [];
+    var list = state.candidates[k];
+    for (var i = 0; i < list.length; i++) if (list[i] === n) return false;
+    list.push(n);
+    return true;
+  }
+  function removeCandidate(state, date, index) {
+    var k = dayKey(date);
+    var list = state.candidates && state.candidates[k];
+    if (!Array.isArray(list) || index < 0 || index >= list.length) return false;
+    list.splice(index, 1);
+    if (!list.length) delete state.candidates[k];
+    return true;
+  }
+  /* candidates over the period: the day itself, its week, or its month */
+  function candidatesIn(state, period, date) {
+    var out = [], seen = {};
+    var days = [];
+    if (period === 'daily') days = [dayKey(date)];
+    else if (period === 'weekly') {
+      var st = weekStartDate(date, state.weekStart);
+      for (var i = 0; i < 7; i++) days.push(dayKey(new Date(st.getFullYear(), st.getMonth(), st.getDate() + i, 12)));
+    } else {
+      var last = new Date(date.getFullYear(), date.getMonth() + 1, 0, 12).getDate();
+      for (var d = 1; d <= last; d++) days.push(dayKey(new Date(date.getFullYear(), date.getMonth(), d, 12)));
+    }
+    days.forEach(function (k) {
+      (state.candidates && state.candidates[k] ? state.candidates[k] : []).forEach(function (n) {
+        if (!seen[n]) { seen[n] = 1; out.push(n); }
+      });
+    });
+    return out;
+  }
+  function digits(phone) { return String(phone || '').replace(/[^0-9]/g, '').replace(/^00/, ''); }
+  function waLink(phone, text) {
+    var p = digits(phone);
+    if (!p) return '';
+    return 'https://wa.me/' + p + '?text=' + encodeURIComponent(text);
+  }
 
   /* ---------- aggregation ---------- */
   /* rows: one per type, except "other" which is one row per goal (its title matters) */
@@ -328,7 +394,7 @@ body{
     goals.forEach(function (g) {
       var rem = Math.max(0, g.target - valueOf(state, g, date));
       if (rem <= 0) return;
-      if (g.type === 'other') { out.push(g.title + ': باقي ' + fmt(rem)); return; }
+      if (g.type === 'other') { out.push(g.title + ' — باقي ' + fmt(rem)); return; }
       byType[g.type] = (byType[g.type] || 0) + rem;
     });
     TYPES.forEach(function (t) {
@@ -390,6 +456,13 @@ body{
     lines.push(done.length ? 'كمّلت: ' + done.join('، ') : 'كمّلت: لسه ما كمّلت حاجة');
     var rem = remainingLines(state, period, date);
     lines.push(rem.length ? 'الباقي: ' + rem.join('، ') : 'الباقي: ولا حاجة، كل الأهداف اتحققت');
+    var cands = candidatesIn(state, period, date);
+    if (period === 'daily' || cands.length) {
+      lines.push('');
+      lines.push('المرشحون ' + (period === 'daily' ? 'اليوم' : period === 'weekly' ? 'هذا الأسبوع' : 'هذا الشهر') + ' (' + cands.length + ')');
+      if (cands.length) cands.forEach(function (n, i) { lines.push((i + 1) + '. ' + n); });
+      else lines.push('ما فيش مرشحين متسجلين');
+    }
     if (opts.glimpse && opts.glimpse.length) {
       lines.push('');
       lines.push(opts.glimpse.map(function (g) { return g.label + ': ' + pctText(g.overall); }).join(' · '));
@@ -418,6 +491,8 @@ body{
       r: rows
     };
     if (rl.length) out.rl = rl;
+    var cands = candidatesIn(state, period, date);
+    if (cands.length) out.cd = cands;
     if (state.weekStart !== 6) out.w = state.weekStart;
     return out;
   }
@@ -481,7 +556,8 @@ body{
       rows: rows,
       overall: overallPct(rows),
       counts: { done: rows.filter(function (r) { return r.target > 0 && r.done >= r.target; }).length, total: rows.length },
-      glimpse: (o.gl || []).map(function (g) { return { label: g[0], overall: g[1] }; })
+      glimpse: (o.gl || []).map(function (g) { return { label: g[0], overall: g[1] }; }),
+      candidates: Array.isArray(o.cd) ? o.cd.map(String) : []
     };
   }
 
@@ -545,6 +621,8 @@ body{
     weekStartDate: weekStartDate, weekKey: weekKey, periodKey: periodKey,
     dateLabel: dateLabel, shortDateLabel: shortDateLabel,
     fmt: fmt, pct: pct, clampPct: clampPct, pctText: pctText,
+    candidatesOn: candidatesOn, addCandidate: addCandidate, removeCandidate: removeCandidate,
+    candidatesIn: candidatesIn, digits: digits, waLink: waLink,
     uid: uid, newGoal: newGoal, defaultState: defaultState, firstRunState: firstRunState, templateGoals: templateGoals, migrate: migrate,
     valueOf: valueOf, setValue: setValue, goalsOf: goalsOf, goalPct: goalPct,
     reportRows: reportRows, overallPct: overallPct, counts: counts, summary: summary,
@@ -597,6 +675,10 @@ body{
     var rem = p.rows.filter(function (r) { return r.target - r.done > 0; })
       .map(function (r) { return r.label + ' باقي ' + fmt(r.target - r.done); });
     lines.push(rem.length ? 'الباقي: ' + rem.join('، ') : 'الباقي: ولا حاجة، كل الأهداف اتحققت');
+    lines.push('');
+    lines.push('المرشحون (' + p.candidates.length + ')');
+    if (p.candidates.length) p.candidates.forEach(function (n, i) { lines.push((i + 1) + '. ' + n); });
+    else lines.push('ما فيش مرشحين متسجلين');
     if (p.glimpse && p.glimpse.length) {
       lines.push('');
       lines.push(p.glimpse.map(function (g) { return g.label + ': ' + C.pctText(g.overall); }).join(' · '));
@@ -657,6 +739,10 @@ body{
         '<div class="rows">' + rowsHtml + '</div>' +
         (rem.length ? '<div class="rem"><b>الباقي</b><ul>' + rem.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>'
           : '<div class="rem ok">كل أهداف ' + esc(periodLabel) + ' اتحققت ✅</div>') +
+        (p.candidates && p.candidates.length
+          ? '<div class="cands"><b>المرشحون (' + p.candidates.length + ')</b><ul>' +
+            p.candidates.map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + '</ul></div>'
+          : '') +
         gl +
         '<div class="foot">' +
           '<button class="copy" id="copyBtn">انسخ التقرير كنص</button>' +
