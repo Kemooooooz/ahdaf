@@ -579,20 +579,53 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
   function reportPayload(state, period, date, opts) {
     opts = opts || {};
     var s = summary(state, period, date);
-    var gl = opts.glimpse || [];
-    return {
-      v: 1,
+    var rl = [];
+    var rows = s.rows.map(function (r) {
+      var idx = 0;
+      for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === r.type) idx = i;
+      if (r.type === 'other') { rl.push(r.label); }
+      return [idx, r.done, r.target];
+    });
+    var out = {
       n: (state.name || '').trim(),
       ph: (state.phone || '').trim(),
-      p: period,
-      d: dayKey(date),
-      w: state.weekStart,
-      ov: s.overall,
-      c: s.counts,
-      g: s.rows.map(function (r) { return [r.label, r.done, r.target, r.color]; }),
-      gl: gl.map(function (g) { return [g.label, g.overall]; }),
-      ts: new Date().toISOString()
+      p: period.charAt(0),                 /* d / w / m */
+      d: dayKey(date).replace(/-/g, ''),   /* 20261215 */
+      r: rows
     };
+    if (rl.length) out.rl = rl;
+    if (state.weekStart !== 6) out.w = state.weekStart;
+    return out;
+  }
+  /* v2 payload (compact). v1 links still decode. */
+  function payloadRows(o) {
+    if (Array.isArray(o.r)) {
+      var others = o.rl || [], k = 0;
+      return o.r.map(function (row) {
+        var t = TYPES[row[0]] || TYPES[0];
+        var label = (t.id === 'other') ? (others[k++] || 'أخرى') : t.chip;
+        var done = Number(row[1]) || 0, target = Number(row[2]) || 0;
+        return { label: label, type: t.id, color: t.color, done: done, target: target, pct: pct(done, target) };
+      });
+    }
+    if (Array.isArray(o.g)) {
+      return o.g.map(function (row) {
+        return { label: String(row[0]), type: 'other', color: row[3] || '#e6c766', done: Number(row[1]) || 0, target: Number(row[2]) || 0, pct: pct(Number(row[1]) || 0, Number(row[2]) || 0) };
+      });
+    }
+    return [];
+  }
+  function payloadPeriod(o) {
+    if (o.p === 'd' || o.p === 'daily') return 'daily';
+    if (o.p === 'w' || o.p === 'weekly') return 'weekly';
+    if (o.p === 'm' || o.p === 'monthly') return 'monthly';
+    return 'daily';
+  }
+  function payloadDate(o) {
+    var d = String(o.d || '');
+    if (/^\d{8}$/.test(d)) return new Date(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), 12);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return parseDayKey(d);
+    return new Date();
   }
 
   /* ---------- base64url ---------- */
@@ -613,8 +646,19 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
   function encodePayload(obj) { return utf8ToB64url(JSON.stringify(obj)); }
   function decodePayload(str) {
     var o = JSON.parse(b64urlToUtf8(str));
-    if (!o || !Array.isArray(o.g)) throw new Error('bad payload');
-    return o;
+    if (!o || (!Array.isArray(o.r) && !Array.isArray(o.g))) throw new Error('bad payload');
+    var rows = payloadRows(o);
+    return {
+      name: o.n || o.br || '',
+      phone: o.ph || '',
+      period: payloadPeriod(o),
+      date: payloadDate(o),
+      weekStart: typeof o.w === 'number' ? o.w : 6,
+      rows: rows,
+      overall: overallPct(rows),
+      counts: { done: rows.filter(function (r) { return r.target > 0 && r.done >= r.target; }).length, total: rows.length },
+      glimpse: (o.gl || []).map(function (g) { return { label: g[0], overall: g[1] }; })
+    };
   }
 
   /* ---------- history ---------- */
@@ -682,7 +726,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     reportRows: reportRows, overallPct: overallPct, counts: counts, summary: summary,
     unitText: unitText, remainingLines: remainingLines, doneLines: doneLines, encouragement: encouragement,
     glimpse: glimpse, reportText: reportText, reportPayload: reportPayload,
-    encodePayload: encodePayload, decodePayload: decodePayload,
+    encodePayload: encodePayload, decodePayload: decodePayload, payloadRows: payloadRows,
     dayHistory: dayHistory, weekHistory: weekHistory, weekDailyTotals: weekDailyTotals,
     lastDays: lastDays
   };
