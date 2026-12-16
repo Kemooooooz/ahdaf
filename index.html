@@ -273,14 +273,20 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
   root.CORE = CORE;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
 
+  /* ترتيب المصفوفة ثابت — لينك التقرير بيخزّن رقم النوع، فالجديد بيتضاف في الآخر
+     وترتيب العرض بيتظبط بـ ord */
   var TYPES = [
-    { id: 'offer',  label: 'عرض عمل',  chip: 'عروض عمل', color: '#c9a227', step: 1 },
-    { id: 'follow', label: 'متابعة',   chip: 'متابعات',  color: '#2f7d63', step: 1 },
-    { id: 'pv',     label: 'PV',       chip: 'نقاط PV',  color: '#b4553f', step: 10 },
-    { id: 'other',  label: 'أخرى',     chip: 'أخرى',     color: '#4a5b7c', step: 1 }
+    { id: 'offer',   label: 'عرض عمل', chip: 'عروض عمل', color: '#c9a227', step: 1,  ord: 1 },
+    { id: 'follow',  label: 'متابعة',  chip: 'متابعات',  color: '#2f7d63', step: 1,  ord: 2 },
+    { id: 'pv',      label: 'PV',      chip: 'نقاط PV',  color: '#b4553f', step: 10, ord: 5 },
+    { id: 'other',   label: 'أخرى',    chip: 'أخرى',     color: '#4a5b7c', step: 1,  ord: 6 },
+    { id: 'tashweq', label: 'تشويق',   chip: 'تشويق',    color: '#7b5ea7', step: 1,  ord: 3 },
+    { id: 'dawa',    label: 'دعوة',    chip: 'دعوات',    color: '#2a7f8f', step: 1,  ord: 4 }
   ];
   var TYPE_MAP = {};
   TYPES.forEach(function (t) { TYPE_MAP[t.id] = t; });
+  /* الأنواع بترتيب العرض */
+  var TYPES_ORDERED = TYPES.slice().sort(function (a, b) { return a.ord - b.ord; });
 
   var PERIODS = [
     { id: 'daily',   label: 'اليوم',   name: 'يومي',   adj: 'اليومي' },
@@ -374,6 +380,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       progress: {},
       candidates: {},        /* 'YYYY-MM-DD' -> [names] */
       uplinePhone: '',
+      uplineName: '',
       includeLink: false,    /* put the public link inside the report text? */           /* goalId -> { periodKey: value } */
       createdAt: (now || new Date()).toISOString(),
       lastSaved: null
@@ -386,6 +393,8 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     return [
       newGoal({ title: 'عرض عمل', type: 'offer', period: 'daily', target: 3 }),
       newGoal({ title: 'متابعة', type: 'follow', period: 'daily', target: 5 }),
+      newGoal({ title: 'تشويق', type: 'tashweq', period: 'daily', target: 5 }),
+      newGoal({ title: 'دعوة', type: 'dawa', period: 'daily', target: 5 }),
       newGoal({ title: 'PV', type: 'pv', period: 'daily', target: 100 }),
       newGoal({ title: 'عرض عمل', type: 'offer', period: 'weekly', target: 20 }),
       newGoal({ title: 'متابعة', type: 'follow', period: 'weekly', target: 35 }),
@@ -406,6 +415,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       progress: (s.progress && typeof s.progress === 'object') ? s.progress : {},
       candidates: {},
       uplinePhone: typeof s.uplinePhone === 'string' ? s.uplinePhone : '',
+      uplineName: typeof s.uplineName === 'string' ? s.uplineName : '',
       includeLink: s.includeLink === true,
       createdAt: s.createdAt || new Date().toISOString(),
       lastSaved: s.lastSaved || null
@@ -516,7 +526,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
   /* rows: one per type, except "other" which is one row per goal (its title matters) */
   function reportRows(state, period, date) {
     var rows = [];
-    TYPES.forEach(function (t) {
+    TYPES_ORDERED.forEach(function (t) {
       var goals = goalsOf(state, period).filter(function (g) { return g.type === t.id; });
       if (!goals.length) return;
       if (t.id === 'other') {
@@ -575,6 +585,17 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       if (n <= 10) return n + ' متابعات';
       return n + ' متابعة';
     }
+    if (type === 'tashweq') {
+      if (n === 1) return 'تشويق واحد';
+      if (n === 2) return 'تشويقين';
+      return n + ' تشويق';
+    }
+    if (type === 'dawa') {
+      if (n === 1) return 'دعوة واحدة';
+      if (n === 2) return 'دعوتين';
+      if (n <= 10) return n + ' دعوات';
+      return n + ' دعوة';
+    }
     return fmt(n);
   }
   function remainingLines(state, period, date) {
@@ -587,7 +608,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       if (g.type === 'other') { out.push(g.title + ' — باقي ' + fmt(rem)); return; }
       byType[g.type] = (byType[g.type] || 0) + rem;
     });
-    TYPES.forEach(function (t) {
+    TYPES_ORDERED.forEach(function (t) {
       if (byType[t.id]) out.push(unitText(t.id, byType[t.id]));
     });
     return out;
@@ -602,7 +623,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
         else byType[g.type] = true;
       }
     });
-    TYPES.forEach(function (t) { if (byType[t.id]) out.push(t.chip); });
+    TYPES_ORDERED.forEach(function (t) { if (byType[t.id]) out.push(t.chip); });
     return out;
   }
   function encouragement(p) {
@@ -632,7 +653,14 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     var s = summary(state, period, date);
     var lines = [];
     var who = (state.name || '').trim();
-    lines.push('تقرير الأداء ' + PERIOD_MAP[period].adj + (who ? ' — ' + who : ''));
+    var up = (state.uplineName || '').trim();
+    if (opts.toUpline) {
+      lines.push(up ? 'السلام عليكم ' + up : 'السلام عليكم');
+      lines.push('ده تقرير الأداء ' + PERIOD_MAP[period].adj + ' 👇');
+      lines.push('');
+    }
+    if (opts.toUpline) { if (who) lines.push('👤 ' + who); }
+    else lines.push('تقرير الأداء ' + PERIOD_MAP[period].adj + (who ? ' — ' + who : ''));
     if ((state.phone || '').trim()) lines.push('رقم الهاتف: ' + state.phone.trim());
     lines.push(s.label);
     lines.push('');
@@ -660,6 +688,10 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     if (opts.link) {
       lines.push('');
       lines.push('التقرير بالتفصيل: ' + opts.link);
+    }
+    if (opts.toUpline) {
+      lines.push('');
+      lines.push('جزاك الله خيراً على المتابعة 🌹');
     }
     return lines.join('\n');
   }
@@ -789,6 +821,24 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     }
     return out;
   }
+  /* مجموع الأرقام اليومية لنفس النوع داخل الفترة — عشان الهدف الأسبوعي/الشهري
+     يتعبّى من الأيام بضغطة واحدة بدل ما يتكتب من جديد */
+  function dailySumForType(state, type, period, date) {
+    if (type === 'other') return 0;
+    var total = 0, days = [];
+    if (period === 'weekly') {
+      var st = weekStartDate(date, state.weekStart);
+      for (var i = 0; i < 7; i++) days.push(new Date(st.getFullYear(), st.getMonth(), st.getDate() + i, 12));
+    } else if (period === 'monthly') {
+      var last = new Date(date.getFullYear(), date.getMonth() + 1, 0, 12).getDate();
+      for (var d = 1; d <= last; d++) days.push(new Date(date.getFullYear(), date.getMonth(), d, 12));
+    } else return 0;
+    goalsOf(state, 'daily').forEach(function (g) {
+      if (g.type !== type) return;
+      days.forEach(function (dd) { total += valueOf(state, g, dd); });
+    });
+    return total;
+  }
   /* totals of the daily goals over the week containing date — used in the week report glimpse */
   function weekDailyTotals(state, date) {
     var start = weekStartDate(date, state.weekStart);
@@ -805,7 +855,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
   }
 
   return {
-    TYPES: TYPES, TYPE_MAP: TYPE_MAP, PERIODS: PERIODS, PERIOD_MAP: PERIOD_MAP,
+    TYPES: TYPES, TYPE_MAP: TYPE_MAP, TYPES_ORDERED: TYPES_ORDERED, PERIODS: PERIODS, PERIOD_MAP: PERIOD_MAP,
     MONTHS_AR: MONTHS_AR, DAYS_AR: DAYS_AR, DAYS_SHORT: DAYS_SHORT,
     pad2: pad2, dayKey: dayKey, parseDayKey: parseDayKey, monthKey: monthKey,
     weekStartDate: weekStartDate, weekKey: weekKey, periodKey: periodKey,
@@ -819,7 +869,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     unitText: unitText, remainingLines: remainingLines, doneLines: doneLines, encouragement: encouragement,
     glimpse: glimpse, reportText: reportText, reportPayload: reportPayload,
     encodePayload: encodePayload, decodePayload: decodePayload, payloadRows: payloadRows,
-    dayHistory: dayHistory, weekHistory: weekHistory, weekDailyTotals: weekDailyTotals,
+    dayHistory: dayHistory, weekHistory: weekHistory, weekDailyTotals: weekDailyTotals, dailySumForType: dailySumForType,
     lastDays: lastDays
   };
 });
@@ -904,7 +954,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
 
   function goalsSorted(p) {
     var order = {};
-    C.TYPES.forEach(function (t, i) { order[t.id] = i; });
+    C.TYPES_ORDERED.forEach(function (t, i) { order[t.id] = i; });
     return C.goalsOf(S, p).slice().sort(function (a, b) {
       var d = (order[a.type] || 0) - (order[b.type] || 0);
       if (d) return d;
@@ -955,6 +1005,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       html += goals.map(function (g) {
         var v = C.valueOf(S, g, now);
         var p = C.pct(v, g.target);
+        var daySum = (period === 'weekly' || period === 'monthly') ? C.dailySumForType(S, g.type, period, now) : 0;
         var done = g.target > 0 && v >= g.target;
         var t = typeOf(g.type);
         var title = (g.title && g.title !== t.label) ? g.title : t.chip;
@@ -969,6 +1020,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
             '<div class="gp"><span class="num">' + C.clampPct(p) + '%</span> · ' + esc(t.chip) +
               ' · <button class="txtbtn" data-act="edit" data-id="' + g.id + '">تعديل</button>' +
               ' · <button class="txtbtn" data-act="del" data-id="' + g.id + '">حذف</button></div>' +
+            (daySum > 0 && v === 0 ? '<div class="gp"><button class="txtbtn" data-act="fill-days" data-id="' + g.id + '">احسب من أيام ' + periodOf(period).label + ' (' + fmt(daySum) + ')</button></div>' : '') +
             '<div class="gbar"><i style="width:' + Math.min(100, p) + '%;background:' + t.color + '"></i></div>' +
           '</div>' +
           '</div>';
@@ -985,7 +1037,10 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     html += '<div class="btnrow">' +
       '<button class="btn primary" data-act="goto-report">تقرير جاهز للإرسال</button>' +
       '<button class="btn ghost" data-act="reset">تصفير ' + periodOf(period).label + '</button>' +
-      '</div>';
+      '</div>' +
+      '<div class="btnrow one"><button class="btn gold" data-act="wa-upline">' +
+        '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.9-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 12.5 3a8.4 8.4 0 0 1 8.5 8.5Z"/><path d="M8.6 9.4c.3 2.4 2.2 4.3 4.6 4.6"/></svg>' +
+        ' واتساب للأبلاين</button></div>';
 
     return html;
   }
@@ -1010,13 +1065,14 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     var base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
     return base + 'report.html#d=' + C.encodePayload(payload);
   }
-  function currentReport() {
+  function currentReport(toUpline) {
     var gl = C.glimpse(S, reportPeriod, reportDate);
     var payload = C.reportPayload(S, reportPeriod, reportDate, { glimpse: gl });
     var link = reportLink(payload);
     var text = C.reportText(S, {
       period: reportPeriod, date: reportDate, glimpse: gl,
-      link: S.includeLink ? link : ''
+      link: S.includeLink ? link : '',
+      toUpline: !!toUpline
     });
     return { payload: payload, link: link, text: text, gl: gl };
   }
@@ -1152,7 +1208,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     modal('<h3>' + (existing ? 'تعديل الهدف' : 'هدف جديد') + '</h3>' +
       '<div class="field"><label>اسم الهدف</label><input type="text" id="f-title" value="' + esc(draft.title) + '" placeholder="مثال: عرض عمل"></div>' +
       '<div class="field"><label>النوع</label><div class="chips" id="f-type">' +
-        C.TYPES.map(function (t) { return '<button data-act="pick-type" data-type="' + t.id + '" class="' + (draft.type === t.id ? 'on' : '') + '">' + t.chip + '</button>'; }).join('') +
+        C.TYPES_ORDERED.map(function (t) { return '<button data-act="pick-type" data-type="' + t.id + '" class="' + (draft.type === t.id ? 'on' : '') + '">' + t.chip + '</button>'; }).join('') +
       '</div></div>' +
       '<div class="field"><label>الفترة</label><div class="chips" id="f-period">' +
         C.PERIODS.map(function (p) { return '<button data-act="pick-period" data-period="' + p.id + '" class="' + (draft.period === p.id ? 'on' : '') + '">' + p.name + '</button>'; }).join('') +
@@ -1214,13 +1270,14 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
       '<button class="btn ghost" data-act="close">إلغاء</button></div>', true);
   }
 
-  function askUpline(text) {
-    modal('<h3>رقم واتساب الأبلاين</h3>' +
-      '<div class="hint" style="margin:0 0 12px">اكتب رقم واتساب الأبلاين مرة واحدة بالكود الدولي (مثال 2499xxxxxxxx). بيتحفظ في تلفونك وبيتبعت عليه التقرير.</div>' +
-      '<div class="field"><label>رقم واتساب الأبلاين</label><input type="tel" id="up-phone" inputmode="tel" placeholder="2499xxxxxxxx"></div>' +
+  function askUpline() {
+    modal('<h3>واتساب الأبلاين</h3>' +
+      '<div class="hint" style="margin:0 0 12px">اكتب رقم واتساب الأبلاين مرة واحدة بالكود الدولي (مثال 2499xxxxxxxx). بيتحفظ في تلفونك، وبعد كده أي تقرير بيتبعت عليه بضغطة واحدة.</div>' +
+      '<div class="field"><label>اسم الأبلاين (اختياري)</label><input type="text" id="up-name" value="' + esc(S.uplineName) + '" placeholder="بيتحط في أول الرسالة"></div>' +
+      '<div class="field"><label>رقم واتساب الأبلاين</label><input type="tel" id="up-phone" inputmode="tel" value="' + esc(C.digits(S.uplinePhone)) + '" placeholder="2499xxxxxxxx"></div>' +
       '<div class="actions"><button class="btn primary" data-act="save-upline">حفظ وابعت</button>' +
       '<button class="btn ghost" data-act="close">إلغاء</button></div>', true);
-    setTimeout(function () { var i = $('#up-phone'); if (i) i.focus(); }, 60);
+    setTimeout(function () { var i = $('#up-phone'); if (i) { i.focus(); i.select(); } }, 60);
   }
 
   /* ---------------- settings ---------------- */
@@ -1229,6 +1286,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
     modal('<h3>الإعدادات</h3>' +
       '<div class="field"><label>اسمك</label><input type="text" id="s-name" value="' + esc(S.name) + '" placeholder="اسمك الكامل"></div>' +
       '<div class="field"><label>رقم هاتفك</label><input type="tel" id="s-phone" inputmode="tel" value="' + esc(S.phone) + '" placeholder="09xxxxxxxx"></div>' +
+      '<div class="field"><label>اسم الأبلاين</label><input type="text" id="s-uplinename" value="' + esc(S.uplineName) + '" placeholder="اسم المسؤول اللي بتبعتله"></div>' +
       '<div class="field"><label>رقم واتساب الأبلاين</label><input type="tel" id="s-upline" inputmode="tel" value="' + esc(S.uplinePhone) + '" placeholder="مثال 2499xxxxxxxx"></div>' +
       '<div class="field"><label>بداية الأسبوع</label><select id="s-week">' +
         days.map(function (d) { return '<option value="' + d.i + '"' + (S.weekStart === d.i ? ' selected' : '') + '>' + d.d + '</option>'; }).join('') +
@@ -1502,6 +1560,16 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
         if (S.progress[id]) delete S.progress[id];
         save(); closeModal(); renderAll(); toast('الهدف اتحذف');
         break;
+      case 'fill-days': {
+        var gf = S.goals.filter(function (x) { return x.id === id; })[0];
+        if (gf) {
+          var sum = C.dailySumForType(S, gf.type, period, new Date());
+          C.setValue(S, gf, new Date(), sum);
+          save(); renderAll();
+          toast('اتحسب من الأيام: ' + fmt(sum));
+        }
+        break;
+      }
       case 'save-val': {
         var g = S.goals.filter(function (x) { return x.id === id; })[0];
         if (g) { C.setValue(S, g, new Date(), Number($('#v-val').value) || 0); save(); }
@@ -1532,19 +1600,18 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
         break;
       }
       case 'wa-upline': {
-        var rw2 = currentReport();
         var ph = C.digits(S.uplinePhone);
-        if (!ph) { askUpline(rw2.text); break; }
-        window.open(C.waLink(ph, rw2.text), '_blank');
+        if (!ph) { askUpline(); break; }
+        window.open(C.waLink(ph, currentReport(true).text), '_blank');
         break;
       }
       case 'save-upline': {
         var v = C.digits(($('#up-phone') || {}).value || '');
         if (!v) { toast('اكتب رقم واتساب الأبلاين الأول'); break; }
         S.uplinePhone = v;
+        S.uplineName = (($('#up-name') || {}).value || '').trim();
         save(); closeModal(); renderAll();
-        var rr = currentReport();
-        window.open(C.waLink(v, rr.text), '_blank');
+        window.open(C.waLink(v, currentReport(true).text), '_blank');
         break;
       }
       case 'settings': openSettings(); break;
@@ -1552,6 +1619,7 @@ hr{border:0; border-top:1px solid var(--line); margin:16px 0}
         S.name = ($('#s-name').value || '').trim();
         S.phone = ($('#s-phone').value || '').trim();
         S.uplinePhone = ($('#s-upline').value || '').trim();
+        S.uplineName = ($('#s-uplinename').value || '').trim();
         S.weekStart = Number($('#s-week').value);
         save(); closeModal(); renderAll(); toast('الإعدادات اتحفظت');
         break;
